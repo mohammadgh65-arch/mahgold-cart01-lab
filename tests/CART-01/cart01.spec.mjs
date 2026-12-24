@@ -200,6 +200,27 @@ async function expectVisibleItems(page, expected) {
   }
 }
 
+async function openProductDetail(page, id, options = {}) {
+  await installApiMock(page, options);
+  await page.goto(`/new-store/product.html?id=${encodeURIComponent(id)}`);
+  await expect(page.locator('#add-product-to-cart')).toBeVisible();
+  await expect(page.locator('#add-product-to-cart')).toBeEnabled();
+}
+
+async function addProductThroughUi(page, id, options = {}) {
+  await openProductDetail(page, id, options);
+  await page.locator('#add-product-to-cart').click();
+  await expect(page.locator('#add-product-to-cart')).toHaveText('به سبد خرید اضافه شد');
+}
+
+async function cartAction(page, id, action) {
+  const row = page.locator('.cart-item').filter({ hasText: PRODUCTS[id].name });
+  await expect(row).toHaveCount(1);
+  const control = row.locator(`button[data-action="${action}"]`);
+  await expect(control).toBeEnabled();
+  await control.click();
+}
+
 async function captureEvidence(page, testInfo) {
   const id = testInfo.title.split(' ')[0];
   const definition = CASES[id] || ['Unclassified case', 'See test body.', 'See test body.'];
@@ -269,8 +290,8 @@ test.describe('CART-01 / Focus Return', () => {
     await openCart(page, { initial });
     const second = await context.newPage();
     await openCart(second, { initial });
+    await addProductThroughUi(second, IDS.B);
     const updated = [item(IDS.A), item(IDS.B)];
-    await setStoredCart(second, updated);
     await expectVisibleItems(page, updated);
     expect(JSON.parse(await storedCart(page))).toEqual(updated);
   });
@@ -280,8 +301,9 @@ test.describe('CART-01 / Focus Return', () => {
     await openCart(page, { initial });
     const second = await context.newPage();
     await openCart(second, { initial });
+    await cartAction(second, IDS.A, 'plus');
+    await cartAction(second, IDS.A, 'plus');
     const updated = [item(IDS.A, 3)];
-    await setStoredCart(second, updated);
     await expectVisibleItems(page, updated);
     await expect(page.locator('#cart-total')).toContainText('۳۰۰٬۰۰۰');
   });
@@ -292,8 +314,8 @@ test.describe('CART-01 / Focus Return', () => {
     const second = await context.newPage();
     await openCart(second, { initial });
     await second.bringToFront();
-    const updated = [item(IDS.A, 2), item(IDS.B)];
-    await setStoredCart(second, updated);
+    await cartAction(second, IDS.A, 'plus');
+    const updated = [item(IDS.A, 2)];
     await page.bringToFront();
     await expectVisibleItems(page, updated);
     expect(JSON.parse(await storedCart(page))).toEqual(updated);
@@ -394,9 +416,10 @@ test.describe('CART-01 / Cross-tab synchronization', () => {
     await openCart(page);
     const second = await context.newPage();
     await openCart(second);
+    await addProductThroughUi(page, IDS.A);
     const updated = [item(IDS.A)];
-    await setStoredCart(page, updated);
     await expectVisibleItems(second, updated);
+    expect(JSON.parse(await storedCart(second))).toEqual(updated);
   });
 
   test('CT-02 — delete in tab A is reflected in tab B', async ({ context, page }) => {
@@ -404,8 +427,8 @@ test.describe('CART-01 / Cross-tab synchronization', () => {
     await openCart(page, { initial });
     const second = await context.newPage();
     await openCart(second, { initial });
+    await cartAction(page, IDS.A, 'remove');
     const updated = [item(IDS.B)];
-    await setStoredCart(page, updated);
     await expectVisibleItems(second, updated);
     expect(JSON.parse(await storedCart(second))).toEqual(updated);
   });
@@ -415,8 +438,8 @@ test.describe('CART-01 / Cross-tab synchronization', () => {
     await openCart(page, { initial });
     const second = await context.newPage();
     await openCart(second, { initial });
+    for (let index = 0; index < 4; index += 1) await cartAction(page, IDS.A, 'plus');
     const updated = [item(IDS.A, 5)];
-    await setStoredCart(page, updated);
     await expectVisibleItems(second, updated);
     await expect(second.locator('#cart-total')).toContainText('۵۰۰٬۰۰۰');
   });
@@ -426,8 +449,8 @@ test.describe('CART-01 / Cross-tab synchronization', () => {
     await openCart(page, { initial });
     const second = await context.newPage();
     await openCart(second, { initial });
+    await addProductThroughUi(second, IDS.C);
     const updated = [item(IDS.A), item(IDS.C)];
-    await setStoredCart(second, updated);
     await expectVisibleItems(page, updated);
     expect(JSON.parse(await storedCart(page))).toEqual(updated);
   });
@@ -437,15 +460,21 @@ test.describe('CART-01 / Cross-tab synchronization', () => {
     await openCart(page, { initial });
     const second = await context.newPage();
     await openCart(second, { initial });
+    await cartAction(page, IDS.A, 'plus');
     const firstUpdate = [item(IDS.A, 2)];
-    await setStoredCart(second, firstUpdate);
-    await expectVisibleItems(page, firstUpdate);
-    const secondUpdate = [item(IDS.A, 3), item(IDS.B)];
-    await setStoredCart(page, secondUpdate);
-    await expectVisibleItems(second, secondUpdate);
-    const finalUpdate = [item(IDS.A, 4), item(IDS.B), item(IDS.C)];
-    await setStoredCart(second, finalUpdate);
-    await expectVisibleItems(page, finalUpdate);
+    await expectVisibleItems(second, firstUpdate);
+
+    await cartAction(second, IDS.A, 'plus');
+    const secondUpdate = [item(IDS.A, 3)];
+    await expectVisibleItems(page, secondUpdate);
+
+    await addProductThroughUi(second, IDS.B);
+    const thirdUpdate = [item(IDS.A, 3), item(IDS.B)];
+    await expectVisibleItems(page, thirdUpdate);
+
+    await cartAction(page, IDS.B, 'plus');
+    const finalUpdate = [item(IDS.A, 3), item(IDS.B, 2)];
+    await expectVisibleItems(second, finalUpdate);
     expect(JSON.parse(await storedCart(page))).toEqual(finalUpdate);
   });
 
