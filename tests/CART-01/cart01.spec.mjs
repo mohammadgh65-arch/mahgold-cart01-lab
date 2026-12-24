@@ -105,11 +105,15 @@ async function installCart01Diagnostics(page, tab) {
 async function captureCT07Evidence({ page, second, testInfo, initial, expected, delays }) {
   const snapshot = async target => {
     if (target.isClosed()) return { closed: true };
-    return target.evaluate(key => ({
+    return target.evaluate(key => {
+      const statusNode = document.querySelector('#cart-status');
+      return {
       url: location.href,
       storageRaw: localStorage.getItem(key),
       storageParsed: (() => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return 'INVALID_JSON'; } })(),
-      status: document.querySelector('#cart-status')?.textContent?.trim() || '',
+      status: statusNode?.textContent?.trim() || '',
+      statusHidden: statusNode ? statusNode.hidden : null,
+      statusVisible: statusNode ? !statusNode.hidden : false,
       items: [...document.querySelectorAll('.cart-item')].map(row => ({
         name: row.querySelector('h2')?.textContent?.trim() || '',
         quantity: row.querySelector('.cart-qty')?.textContent?.trim() || ''
@@ -117,7 +121,8 @@ async function captureCT07Evidence({ page, second, testInfo, initial, expected, 
       total: document.querySelector('#cart-total')?.textContent?.trim() || '',
       cartCount: [...document.querySelectorAll('[data-cart-count]')].map(node => node.textContent.trim()),
       trace: window.__cart01Trace?.events || []
-    }), KEY);
+      };
+    }, KEY);
   };
   const [tabA, tabB] = await Promise.all([snapshot(page), snapshot(second)]);
   const evidence = {
