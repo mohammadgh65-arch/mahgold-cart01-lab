@@ -159,8 +159,8 @@ async function captureCT07Evidence({ page, second, testInfo, initial, expected, 
   }
 }
 
-async function openCart(page, { initial = [], rawStorage, products = PRODUCTS, outage = false, seed = true } = {}) {
-  await installApiMock(page, { products, outage });
+async function openCart(page, { initial = [], rawStorage, products = PRODUCTS, outage = false, responseDelayMs = 0, seed = true } = {}) {
+  await installApiMock(page, { products, outage, responseDelayMs });
   if (seed) {
     await page.addInitScript(({ key, initial, rawStorage }) => {
       const marker = '__mahgold_cart01_seeded';
