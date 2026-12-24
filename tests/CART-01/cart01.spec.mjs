@@ -469,6 +469,8 @@ test.describe('CART-01 / Cross-tab synchronization', () => {
     await expectVisibleItems(page, secondUpdate);
 
     await addProductThroughUi(second, IDS.B);
+    // Adding from the product detail page leaves this tab on that page; return to the cart before asserting cart rows.
+    await openExistingCart(second);
     const thirdUpdate = [item(IDS.A, 3), item(IDS.B)];
     await expectVisibleItems(page, thirdUpdate);
 
