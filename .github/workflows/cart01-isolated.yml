@@ -2,12 +2,6 @@ name: CART-01 isolated browser verification
 
 on:
   workflow_dispatch:
-    inputs:
-      run_ct07:
-        description: "Run only the isolated CT-07 scenario (defaults to disabled)"
-        required: true
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -18,10 +12,9 @@ concurrency:
 
 jobs:
   cart01:
-    if: ${{ inputs.run_ct07 == true }}
-    name: CART-01 CT-07 Chromium scenario
+    name: CART-01 full 21-scenario Chromium suite
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout lab repository
         uses: actions/checkout@v4
@@ -37,10 +30,10 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Run only CT-07 browser scenario
+      - name: Run complete CART-01 suite (21 scenarios)
         env:
           CART01_BASE_URL: ${{ vars.CART01_BASE_URL }}
-        run: npx playwright test tests/CART-01/cart01.spec.mjs --grep "CT-07"
+        run: npx playwright test tests/CART-01/cart01.spec.mjs
 
       - name: Upload CART-01 evidence
         if: always()
