@@ -1,0 +1,55 @@
+name: CART-01 isolated browser verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_cart01:
+        description: "Explicitly enable CART-01 execution (defaults to disabled)"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cart01-isolated-lab
+  cancel-in-progress: false
+
+jobs:
+  cart01:
+    if: ${{ inputs.run_cart01 == true }}
+    name: CART-01 Chromium scenarios
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout lab repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install test dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run CART-01 browser scenarios
+        env:
+          CART01_BASE_URL: ${{ vars.CART01_BASE_URL }}
+        run: npm run test:cart01
+
+      - name: Upload CART-01 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cart01-evidence-${{ github.run_id }}
+          path: |
+            artifacts/cart01-results/
+            artifacts/cart01-html-report/
+          if-no-files-found: warn
+          retention-days: 14
