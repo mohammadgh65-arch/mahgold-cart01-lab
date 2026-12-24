@@ -64,7 +64,11 @@ async function openCart(page, { initial = [], rawStorage, products = PRODUCTS, o
   await installApiMock(page, { products, outage });
   if (seed) {
     await page.addInitScript(({ key, initial, rawStorage }) => {
-      localStorage.setItem(key, rawStorage === undefined ? JSON.stringify(initial) : rawStorage);
+      const marker = '__mahgold_cart01_seeded';
+      if (sessionStorage.getItem(marker) !== '1') {
+        localStorage.setItem(key, rawStorage === undefined ? JSON.stringify(initial) : rawStorage);
+        sessionStorage.setItem(marker, '1');
+      }
     }, { key: KEY, initial, rawStorage });
   }
   await page.goto('/new-store/cart.html');
