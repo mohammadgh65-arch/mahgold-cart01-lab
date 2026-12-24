@@ -69,6 +69,6 @@
     } catch { status('دریافت اطلاعات سبد خرید ممکن نشد. اتصال را بررسی و دوباره صفحه را بارگذاری کنید.'); }
   }
   window.addEventListener('storage',event => { if(event.key===KEY) load(); });
-  window.addEventListener('mahgold:cart-change',event => syncCartCount(event.detail.items));
+  window.addEventListener('mahgold:cart-change',event => { syncCartCount(event.detail.items); load(); });
   load();
 })();
