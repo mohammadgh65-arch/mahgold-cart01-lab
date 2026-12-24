@@ -8,7 +8,10 @@
   const normalize = value => Array.isArray(value) ? value.filter(item => item && validId(item.id) && Number.isInteger(Number(item.quantity)) && Number(item.quantity) > 0).map(item => ({id:item.id,quantity:Math.min(99,Number(item.quantity))})) : [];
   const read = () => {
     try { return normalize(JSON.parse(localStorage.getItem(KEY) || '[]')); }
-    catch { return []; }
+    catch {
+      try { localStorage.setItem(KEY, '[]'); } catch {}
+      return [];
+    }
   };
   const publish = items => {
     const safeItems = normalize(items);
