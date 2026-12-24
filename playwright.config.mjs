@@ -22,5 +22,11 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure'
+  },
+  webServer: {
+    command: 'node scripts/cart01-static-server.mjs',
+    url: 'http://127.0.0.1:4173/new-store/cart.html',
+    reuseExistingServer: !process.env.CI,
+    timeout: 10_000
   }
 });
