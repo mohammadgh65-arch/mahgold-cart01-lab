@@ -1,0 +1,5 @@
+node_modules/
+playwright-report/
+test-results/
+artifacts/cart01-results/
+artifacts/cart01-html-report/
