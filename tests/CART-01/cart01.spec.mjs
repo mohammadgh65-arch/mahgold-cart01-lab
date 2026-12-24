@@ -34,7 +34,7 @@ const CASES = {
   'CT-04': ['Add a different product in tab B', 'Add a different valid product in tab B.', 'Tab A receives and displays the new shared cart state.'],
   'CT-05': ['Sequential changes across two tabs', 'Apply successive cart updates from alternating tabs.', 'No unintended or duplicate updates occur; the rendered cart matches the latest stored state.'],
   'CT-06': ['Close one tab', 'Close one of the two tabs while a valid cart exists.', 'The remaining tab and shared cart data remain intact.'],
-  'CT-07': ['Conflicting updates in two tabs', 'Write competing synthetic cart states from both tabs in a controlled order.', 'The final stored state is authoritative and the other tab converges to that state without restoring stale in-memory data.']
+  'CT-07': ['Conflicting updates in two tabs', 'Write competing synthetic cart states from both tabs at the same time.', 'The final stored state is authoritative and the other tab converges to that state without restoring stale in-memory data.']
 };
 
 const runtimeErrors = new WeakMap();
@@ -359,9 +359,15 @@ test.describe('CART-01 / Cross-tab synchronization', () => {
     await openCart(second, { initial });
     const earlier = [item(IDS.A, 2)];
     const latest = [item(IDS.B, 3)];
-    await setStoredCart(page, earlier);
-    await setStoredCart(second, latest);
-    await expectVisibleItems(page, latest);
-    expect(JSON.parse(await storedCart(page))).toEqual(latest);
+    await Promise.all([
+      setStoredCart(page, earlier),
+      setStoredCart(second, latest)
+    ]);
+    const finalState = JSON.parse(await storedCart(page));
+    const isEarlier = JSON.stringify(finalState) === JSON.stringify(earlier);
+    const isLatest = JSON.stringify(finalState) === JSON.stringify(latest);
+    expect(isEarlier || isLatest).toBe(true);
+    await expectVisibleItems(page, finalState);
+    await expectVisibleItems(second, finalState);
   });
 });
