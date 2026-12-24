@@ -38,12 +38,13 @@ const CASES = {
 };
 
 const runtimeErrors = new WeakMap();
+const diagnosticsByPage = new WeakMap();
 
 function item(id, quantity = 1) {
   return { id, quantity };
 }
 
-async function installApiMock(page, { products = PRODUCTS, outage = false } = {}) {
+async function installApiMock(page, { products = PRODUCTS, outage = false, responseDelayMs = 0 } = {}) {
   await page.route('**/api/products/*', async route => {
     if (outage) {
       await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'service_unavailable' }) });
@@ -52,12 +53,110 @@ async function installApiMock(page, { products = PRODUCTS, outage = false } = {}
     const url = new URL(route.request().url());
     const id = decodeURIComponent(url.pathname.split('/').pop());
     const product = products[id];
+    if (responseDelayMs > 0) await new Promise(resolve => setTimeout(resolve, responseDelayMs));
     if (!product) {
       await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'not_found' }) });
       return;
     }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, product }) });
   });
+}
+
+async function installCart01Diagnostics(page, tab) {
+  const network = [];
+  diagnosticsByPage.set(page, { tab, network });
+  await page.addInitScript(({ key, tabName }) => {
+    const trace = window.__cart01Trace = { tab: tabName, events: [] };
+    const record = event => trace.events.push({ ...event, at: Date.now() });
+    const nativeSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (storageKey, value) {
+      if (this === window.localStorage && storageKey === key) {
+        record({ kind: 'localStorage.setItem', key: storageKey, oldValue: this.getItem(storageKey), newValue: String(value) });
+      }
+      return nativeSetItem.call(this, storageKey, value);
+    };
+    window.addEventListener('storage', event => {
+      if (event.key === key) record({ kind: 'storage', key: event.key, oldValue: event.oldValue, newValue: event.newValue });
+    });
+    document.addEventListener('click', event => {
+      const button = event.target.closest('button[data-action]');
+      if (!button) return;
+      const row = button.closest('.cart-item');
+      record({
+        kind: 'ui-click',
+        action: button.dataset.action,
+        productName: row?.querySelector('h2')?.textContent?.trim() || '',
+        buttonLabel: button.getAttribute('aria-label') || button.textContent.trim()
+      });
+    });
+  }, { key: KEY, tabName: tab });
+  const isProductRequest = request => new URL(request.url()).pathname.startsWith('/api/products/');
+  page.on('request', request => {
+    if (isProductRequest(request)) network.push({ kind: 'request', method: request.method(), url: request.url(), at: Date.now() });
+  });
+  page.on('response', response => {
+    if (isProductRequest(response.request())) network.push({ kind: 'response', status: response.status(), url: response.url(), at: Date.now() });
+  });
+  page.on('requestfailed', request => {
+    if (isProductRequest(request)) network.push({ kind: 'requestfailed', error: request.failure()?.errorText || 'unknown', url: request.url(), at: Date.now() });
+  });
+}
+
+async function captureCT07Evidence({ page, second, testInfo, initial, expected, delays }) {
+  const snapshot = async target => {
+    if (target.isClosed()) return { closed: true };
+    return target.evaluate(key => ({
+      url: location.href,
+      storageRaw: localStorage.getItem(key),
+      storageParsed: (() => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return 'INVALID_JSON'; } })(),
+      status: document.querySelector('#cart-status')?.textContent?.trim() || '',
+      items: [...document.querySelectorAll('.cart-item')].map(row => ({
+        name: row.querySelector('h2')?.textContent?.trim() || '',
+        quantity: row.querySelector('.cart-qty')?.textContent?.trim() || ''
+      })),
+      total: document.querySelector('#cart-total')?.textContent?.trim() || '',
+      cartCount: [...document.querySelectorAll('[data-cart-count]')].map(node => node.textContent.trim()),
+      trace: window.__cart01Trace?.events || []
+    }), KEY);
+  };
+  const [tabA, tabB] = await Promise.all([snapshot(page), snapshot(second)]);
+  const evidence = {
+    testId: 'CT-07',
+    browser: 'Chromium',
+    sessionId: `worker-${testInfo.workerIndex}-${testInfo.testId}`,
+    initialState: initial,
+    operations: [
+      { tab: 'A', operation: 'click the real + quantity control for Synthetic Ring A' },
+      { tab: 'B', operation: 'click the real + quantity control for Synthetic Necklace B' }
+    ],
+    concurrency: 'Both Playwright locator.click() operations were started through Promise.all; no direct localStorage writes were used to create the competing updates.',
+    mockedApiResponseDelaysMs: delays,
+    tabs: {
+      A: { snapshot: tabA, network: diagnosticsByPage.get(page)?.network || [], runtimeErrors: runtimeErrors.get(page) || [] },
+      B: { snapshot: tabB, network: diagnosticsByPage.get(second)?.network || [], runtimeErrors: runtimeErrors.get(second) || [] }
+    },
+    expectedFinalStorage: expected,
+    result: testInfo.status || 'unknown',
+    notes: [
+      'The localStorage.setItem wrapper records writes made by the application in the writing tab.',
+      'The native storage event is recorded independently in the receiving tab.',
+      'API request and response timestamps are captured per tab to expose out-of-order completion.'
+    ]
+  };
+  await testInfo.attach('CART-01-CT-07-two-tab-trace.json', {
+    body: Buffer.from(JSON.stringify(evidence, null, 2)),
+    contentType: 'application/json'
+  });
+  for (const [label, target] of [['A', page], ['B', second]]) {
+    if (!target.isClosed()) {
+      try {
+        await testInfo.attach(`CART-01-CT-07-tab-${label}.png`, {
+          body: await target.screenshot({ fullPage: true }),
+          contentType: 'image/png'
+        });
+      } catch { /* JSON trace remains available. */ }
+    }
+  }
 }
 
 async function openCart(page, { initial = [], rawStorage, products = PRODUCTS, outage = false, seed = true } = {}) {
@@ -356,22 +455,40 @@ test.describe('CART-01 / Cross-tab synchronization', () => {
     expect(JSON.parse(await storedCart(page))).toEqual(initial);
   });
 
-  test('CT-07 — conflicting tab writes converge on the latest stored state', async ({ context, page }) => {
-    const initial = [item(IDS.A)];
-    await openCart(page, { initial });
+  test('CT-07 — competing UI quantity changes converge across both tabs', async ({ context, page }, testInfo) => {
+    const initial = [item(IDS.A), item(IDS.B)];
+    const expected = [item(IDS.A, 2), item(IDS.B, 2)];
+    const delays = { tabA: 140, tabB: 25 };
     const second = await context.newPage();
-    await openCart(second, { initial });
-    const earlier = [item(IDS.A, 2)];
-    const latest = [item(IDS.B, 3)];
-    await Promise.all([
-      setStoredCart(page, earlier),
-      setStoredCart(second, latest)
-    ]);
-    const finalState = JSON.parse(await storedCart(page));
-    const isEarlier = JSON.stringify(finalState) === JSON.stringify(earlier);
-    const isLatest = JSON.stringify(finalState) === JSON.stringify(latest);
-    expect(isEarlier || isLatest).toBe(true);
-    await expectVisibleItems(page, finalState);
-    await expectVisibleItems(second, finalState);
+
+    await installCart01Diagnostics(page, 'A');
+    await installCart01Diagnostics(second, 'B');
+    await openCart(page, { initial, responseDelayMs: delays.tabA });
+    await openCart(second, { initial, responseDelayMs: delays.tabB });
+    await expectVisibleItems(page, initial);
+    await expectVisibleItems(second, initial);
+
+    try {
+      const plusA = page.locator('.cart-item')
+        .filter({ hasText: PRODUCTS[IDS.A].name })
+        .locator('button[data-action="plus"]');
+      const plusB = second.locator('.cart-item')
+        .filter({ hasText: PRODUCTS[IDS.B].name })
+        .locator('button[data-action="plus"]');
+
+      await expect(plusA).toBeEnabled();
+      await expect(plusB).toBeEnabled();
+
+      // Both actions use the actual cart UI controls and application click handlers.
+      // Promise.all starts the two browser interactions together; Storage is never seeded or overwritten here.
+      await Promise.all([plusA.click(), plusB.click()]);
+
+      await expect.poll(async () => JSON.parse(await storedCart(page))).toEqual(expected);
+      await expectVisibleItems(page, expected);
+      await expectVisibleItems(second, expected);
+      expect(JSON.parse(await storedCart(second))).toEqual(expected);
+    } finally {
+      await captureCT07Evidence({ page, second, testInfo, initial, expected, delays });
+    }
   });
 });
