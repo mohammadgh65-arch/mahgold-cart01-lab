@@ -1,0 +1,14 @@
+{
+  "name": "mahgold-cart01-lab",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Isolated browser verification scaffold for Mahgold CART-01",
+  "type": "module",
+  "scripts": {
+    "test:cart01": "playwright test tests/CART-01/cart01.spec.mjs",
+    "test:cart01:list": "playwright test tests/CART-01/cart01.spec.mjs --list"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.57.0"
+  }
+}
