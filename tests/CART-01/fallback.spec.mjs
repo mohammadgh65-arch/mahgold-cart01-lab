@@ -14,14 +14,21 @@ async function boot(page, { locks = true, indexedDBMode = 'native' } = {}) {
     }
     if (indexedDBMode === 'blocked' || indexedDBMode === 'open-error') {
       const factory = window.indexedDB;
-      factory.open = function () {
-        const request = {};
-        setTimeout(() => {
-          if (indexedDBMode === 'blocked') request.onblocked?.({ target: { error: new DOMException('blocked', 'InvalidStateError') } });
-          else request.onerror?.({ target: { error: new DOMException('open failed', 'UnknownError') } });
-        }, 0);
-        return request;
-      };
+      Object.defineProperty(factory, 'open', {
+        configurable: true,
+        writable: true,
+        value: function () {
+          const request = {};
+          setTimeout(() => {
+            if (indexedDBMode === 'blocked') request.onblocked?.({ target: { error: new DOMException('blocked', 'InvalidStateError') } });
+            else {
+              request.error = new DOMException('open failed', 'UnknownError');
+              request.onerror?.({ target: { error: request.error } });
+            }
+          }, 0);
+          return request;
+        }
+      });
     }
   }, { locks, indexedDBMode });
   await page.goto('/new-store/atelier.html');
