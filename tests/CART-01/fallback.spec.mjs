@@ -65,14 +65,12 @@ test.describe('CART-01 / Fallback coordination FB-01..FB-12', () => {
   });
 
   test('FB-03 — both coordination APIs absent: reject safely without writing', async ({ page }) => {
-    test.fail(true, 'Known baseline defect: current implementation falls back to a per-tab queue.');
     await boot(page, { locks: false, indexedDBMode: 'missing' });
     await expect(update(page)).rejects.toThrow();
     expect(await read(page)).toEqual([{ id: A, quantity: 1 }]);
   });
 
   test('FB-04 — IndexedDB blocked and Web Locks absent: reject instead of local fallback', async ({ page }) => {
-    test.fail(true, 'Known baseline defect: blocked IndexedDB currently falls back to a per-tab queue.');
     await boot(page, { locks: false, indexedDBMode: 'blocked' });
     await expect(update(page)).rejects.toThrow();
     expect(await read(page)).toEqual([{ id: A, quantity: 1 }]);
