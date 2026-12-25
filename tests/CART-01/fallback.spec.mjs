@@ -10,7 +10,7 @@ async function boot(page, { locks = true, indexedDBMode = 'native' } = {}) {
       try { Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined }); } catch {}
     }
     if (indexedDBMode === 'missing') {
-      try { Object.defineProperty(window, 'indexedDB', { configurable: true, value: undefined }); } catch {}
+      try { delete window.indexedDB; } catch {}
     }
     if (indexedDBMode === 'blocked' || indexedDBMode === 'open-error') {
       const factory = window.indexedDB;
