@@ -123,12 +123,53 @@ test.describe('CART-01 / Fallback coordination FB-01..FB-12', () => {
   });
 
   test('FB-09 — two tabs with neither coordination API: updates must fail closed', async ({ context, page }) => {
-    test.fail(true, 'Known baseline defect: each tab has an independent local queue.');
     await boot(page, { locks: false, indexedDBMode: 'missing' });
     const second = await context.newPage();
     await boot(second, { locks: false, indexedDBMode: 'missing' });
-    await expect(Promise.all([update(page, A), update(second, B)])).rejects.toThrow();
+
+    // Observe all side effects after the initial cart has been seeded.
+    for (const target of [page, second]) {
+      await target.evaluate(key => {
+        window.__fb09MutatorCalls = 0;
+        window.__fb09CartWrites = 0;
+        window.__fb09CartEvents = 0;
+
+        window.addEventListener('mahgold:cart-change', () => {
+          window.__fb09CartEvents += 1;
+        });
+
+        const originalSetItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (storageKey, value) {
+          if (storageKey === key) window.__fb09CartWrites += 1;
+          return originalSetItem.call(this, storageKey, value);
+        };
+      }, KEY);
+    }
+
+    const results = await Promise.allSettled([
+      page.evaluate(id => window.MahgoldCartStore.update(items => {
+        window.__fb09MutatorCalls += 1;
+        items.push({ id, quantity: 1 });
+        return items;
+      }), A),
+      second.evaluate(id => window.MahgoldCartStore.update(items => {
+        window.__fb09MutatorCalls += 1;
+        items.push({ id, quantity: 1 });
+        return items;
+      }), B)
+    ]);
+
+    expect(results.map(result => result.status))
+      .toEqual(['rejected', 'rejected']);
+
+    for (const target of [page, second]) {
+      expect(await target.evaluate(() => window.__fb09MutatorCalls)).toBe(0);
+      expect(await target.evaluate(() => window.__fb09CartWrites)).toBe(0);
+      expect(await target.evaluate(() => window.__fb09CartEvents)).toBe(0);
+    }
+
     expect(await read(page)).toEqual([{ id: A, quantity: 1 }]);
+    expect(await read(second)).toEqual([{ id: A, quantity: 1 }]);
   });
 
   test('FB-10 — coordination failure exposes a rejected operation for the UI to handle', async ({ page }) => {
