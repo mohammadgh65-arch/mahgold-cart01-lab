@@ -57,7 +57,6 @@
       tx.onabort = () => reject(tx.error || new Error('coordination_aborted'));
     });
   }
-  let localQueue = Promise.resolve();
   function update(mutator) {
     if (typeof mutator !== 'function') return Promise.reject(new TypeError('cart_mutator_required'));
     if (navigator.locks && typeof navigator.locks.request === 'function') {
@@ -67,16 +66,9 @@
         return publish(next);
       });
     }
-    return updateWithIndexedDb(mutator).catch(error => {
-      if (error && error.message !== 'coordination_unavailable' && error.message !== 'coordination_blocked') throw error;
-      const run = localQueue.then(() => {
-        const next = mutator(read().map(item => ({...item})));
-        if (!Array.isArray(next)) throw new TypeError('cart_mutator_must_return_array');
-        return publish(next);
-      });
-      localQueue = run.catch(() => {});
-      return run;
-    });
+    // Fail closed when cross-tab coordination is unavailable; a per-tab queue
+    // cannot protect the shared cart from concurrent writes in other tabs.
+    return updateWithIndexedDb(mutator);
   }
   window.MahgoldCartStore = Object.freeze({key:KEY,read,update});
 })();
