@@ -2,6 +2,8 @@ name: CART-01 isolated browser verification
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -12,7 +14,7 @@ concurrency:
 
 jobs:
   cart01:
-    name: CART-01 full 21-scenario Chromium suite
+    name: CART-01 browser verification (21 core + 12 fallback)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -30,10 +32,10 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Run complete CART-01 suite (21 scenarios)
+      - name: Run CART-01 core and fallback suites
         env:
           CART01_BASE_URL: ${{ vars.CART01_BASE_URL }}
-        run: npx playwright test tests/CART-01/cart01.spec.mjs
+        run: npx playwright test tests/CART-01
 
       - name: Upload CART-01 evidence
         if: always()
