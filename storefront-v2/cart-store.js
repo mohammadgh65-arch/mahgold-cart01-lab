@@ -22,15 +22,21 @@
   let databasePromise;
   function openDatabase() {
     if (!('indexedDB' in window)) return Promise.reject(new Error('coordination_unavailable'));
-    if (!databasePromise) databasePromise = new Promise((resolve,reject) => {
-      const request = indexedDB.open(DB_NAME, 1);
-      request.onupgradeneeded = () => {
-        if (!request.result.objectStoreNames.contains(STORE_NAME)) request.result.createObjectStore(STORE_NAME);
-      };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error || new Error('coordination_unavailable'));
-      request.onblocked = () => reject(new Error('coordination_blocked'));
-    });
+    if (!databasePromise) {
+      const pending = new Promise((resolve,reject) => {
+        const request = indexedDB.open(DB_NAME, 1);
+        request.onupgradeneeded = () => {
+          if (!request.result.objectStoreNames.contains(STORE_NAME)) request.result.createObjectStore(STORE_NAME);
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error('coordination_unavailable'));
+        request.onblocked = () => reject(new Error('coordination_blocked'));
+      });
+      databasePromise = pending;
+      pending.catch(() => {
+        if (databasePromise === pending) databasePromise = undefined;
+      });
+    }
     return databasePromise;
   }
   async function updateWithIndexedDb(mutator) {

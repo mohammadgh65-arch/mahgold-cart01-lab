@@ -173,13 +173,11 @@ test.describe('CART-01 / Fallback coordination FB-01..FB-12', () => {
   });
 
   test('FB-10 — coordination failure exposes a rejected operation for the UI to handle', async ({ page }) => {
-    test.fail(true, 'Known baseline defect: unavailable coordination is silently downgraded to local success.');
     await boot(page, { locks: false, indexedDBMode: 'missing' });
     await expect(update(page)).rejects.toThrow(/coordination/i);
   });
 
   test('FB-11 — IndexedDB can recover after a transient open failure', async ({ page }) => {
-    test.fail(true, 'Known baseline defect: the rejected databasePromise is cached and not reset.');
     await boot(page, { locks: false, indexedDBMode: 'open-error' });
     await expect(update(page)).rejects.toThrow();
     await page.evaluate(() => {
